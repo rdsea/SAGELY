@@ -47,3 +47,4 @@ drone/src/drone/scripts/etcdctl
 *.local.*
 
 swarm_simulation/generation_drones/outputs/*
+/build/
