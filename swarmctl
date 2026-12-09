@@ -1,0 +1,11 @@
+#!/bin/sh
+# swarmctl: SAGELY's experiment tool (swarm_simulation/scenario), run with the venv
+# of swarm_simulation. Usage: ./swarmctl check <file>... | ./swarmctl schema [--check]
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+python="$root/swarm_simulation/.venv/bin/python"
+if [ ! -x "$python" ]; then
+  echo "swarmctl: $python not found; create it with: (cd swarm_simulation && uv sync)" >&2
+  exit 2
+fi
+PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" exec "$python" -m swarm_simulation.scenario "$@"
