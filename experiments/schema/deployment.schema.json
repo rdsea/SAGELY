@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "App": {
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Replicas",
+          "type": "integer"
+        },
+        "send_to": {
+          "anyOf": [
+            {
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "another cluster of the infra",
+          "title": "Send To"
+        }
+      },
+      "title": "App",
+      "type": "object"
+    },
+    "ClusterApps": {
+      "additionalProperties": false,
+      "properties": {
+        "apps": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_-]*$": {
+              "$ref": "#/$defs/App"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 63
+          },
+          "title": "Apps",
+          "type": "object"
+        }
+      },
+      "title": "ClusterApps",
+      "type": "object"
+    },
+    "GroupServices": {
+      "additionalProperties": false,
+      "properties": {
+        "services": {
+          "items": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "type": "string"
+          },
+          "title": "Services",
+          "type": "array"
+        },
+        "send_to": {
+          "anyOf": [
+            {
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "a cluster of the infra",
+          "title": "Send To"
+        },
+        "callers": {
+          "description": "groups that may call this group's services; same = the group itself (D17)",
+          "items": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "title": "Callers",
+          "type": "array"
+        }
+      },
+      "title": "GroupServices",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Equal to the file name without .yml.",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "initial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Rego file of the first policy",
+          "title": "Initial"
+        },
+        "size_kb": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "policy size (ICWS experiments)",
+          "title": "Size Kb"
+        }
+      },
+      "title": "Policy",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "sagely/v1alpha1",
+      "title": "Apiversion",
+      "type": "string"
+    },
+    "kind": {
+      "const": "ServiceDeployment",
+      "title": "Kind",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "drones": {
+      "description": "groups of the infra",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "$ref": "#/$defs/GroupServices"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 63
+      },
+      "title": "Drones",
+      "type": "object"
+    },
+    "clusters": {
+      "description": "clusters of the infra",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "$ref": "#/$defs/ClusterApps"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 63
+      },
+      "title": "Clusters",
+      "type": "object"
+    },
+    "params": {
+      "description": "values per service, e.g. client: {upload_hz: 1} and gcs: {active_timeout: 180}; generate checks these two, the others once services have contracts (D18)",
+      "patternProperties": {
+        "^[a-z][a-z0-9_-]*$": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 63
+      },
+      "title": "Params",
+      "type": "object"
+    },
+    "policy": {
+      "$ref": "#/$defs/Policy"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata"
+  ],
+  "title": "SAGELY service deployment file",
+  "type": "object"
+}
