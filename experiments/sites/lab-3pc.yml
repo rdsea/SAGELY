@@ -1,0 +1,54 @@
+# experiments/sites/lab-3pc.yml (committed; no addresses: they are in
+# lab-3pc.local.yml, which git ignores)
+# yaml-language-server: $schema=../schema/site.schema.json
+apiVersion: sagely/v1alpha1
+kind: Site
+metadata: {name: lab-3pc}
+
+# The lab, one job per machine: the GPU machine runs only Gazebo, the GCS
+# machine runs only the GCS services, and one or more drone machines run the
+# drones. Run guide: doc/20261202-guide-run-lab.md.
+
+# hosts: the machines. A name means one physical machine; `roles` says its
+# job here:
+#   gazebo      runs the simulator (one machine only)
+#   ground      runs the GCS services: uplink, gcs_router, gcs (one machine)
+#   airframes   runs the drones' PX4 (the simulated flight controller)
+#   companions  runs the drones' own services (client, etcd, Envoy, OPA)
+# A drone machine has both airframes and companions: today one drone is one
+# compose project on one machine. max_drones: the most drones that machine
+# runs. How many drones fly is the group's `size` in the infra file.
+hosts:
+  gpu1:                            # the GPU machine
+    docker: ssh://gpu1
+    arch: arm64                    # aarch64: Gazebo from the Gazebo image (docker/gazebo)
+    roles: [gazebo]
+  ground1:                         # the GCS machine
+    docker: ssh://ground1
+    arch: amd64
+    roles: [ground]
+  ws1:                             # this workstation: runs swarmctl, and drones
+    docker: unix:///var/run/docker.sock
+    arch: amd64                    # the drone image is amd64 only
+    roles: [airframes, companions]
+    max_drones: 8                  # about 1 CPU thread and 1.5 GB per drone (to check)
+  # More drone machines (or KVM VMs) later: copy this block, give it a new
+  # name, and put its user and address in lab-3pc.local.yml. plan fills the
+  # drone machines in this order.
+  #   drones2:
+  #     docker: ssh://drones2
+  #     arch: amd64
+  #     roles: [airframes, companions]
+  #     max_drones: 4
+
+# network: you can keep this part. Both networks are Docker swarm overlays,
+# so every machine only joins one swarm; no switch settings.
+network:
+  manager: ws1                     # starts the Docker swarm; the others join it
+  lan_mbit: 1000
+  sim_net:   {driver: overlay, subnet: 10.42.0.0/16}   # Gazebo <-> PX4: gpu1 and the drone machines
+  swarm_net: {driver: overlay, subnet: 10.43.0.0/16}   # drone services <-> GCS: the drone machines and ground1
+  pod_nets:  {pattern: 10.44.N.0/24}                   # inside each drone: one per drone, on its machine
+  link_nets: {pattern: 10.45.N.0/24}
+
+ground: {host: ground1}            # the machine with the role ground
