@@ -1,0 +1,23 @@
+# The clusters of the experiments, and how the ground reaches each one's
+# gateway (infrastructure/README.md). `swarmctl plan` checks it; `generate`
+# takes the gateways from it.
+#
+# A k3s cluster: its kubeconfig, from this folder (gitignored). The gateway is
+# the kubeconfig's server address, port 80: Istio's ingress gateway.
+# Containers on one machine, no cluster: provider docker and an address.
+# The lab's addresses go into input.local.yml (gitignored), for example:
+#
+#   clusters:
+#     edge: {address: 192.168.1.50}
+clusters:
+  cloud:
+    provider: cpouta # built by cPouta-to-k3s
+    kubeconfig: k3s.yaml
+  edge:
+    provider: lan # built by infrastructure/edge (Ansible)
+    kubeconfig: edge/k3s.yaml
+
+  # Or an edge of plain containers on one machine, no Kubernetes:
+  # edge:
+  #   provider: docker
+  #   port: 80 # where its gateway listens
