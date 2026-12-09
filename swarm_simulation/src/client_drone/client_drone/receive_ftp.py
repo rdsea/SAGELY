@@ -15,7 +15,11 @@ class MAVLinkFTPReceiver(Node):
         self.publisher_ = self.create_publisher(String, "mavlink_ftp_data", 10)
         self.mav_conn = mavutil.mavlink_connection("udp:0.0.0.0:14561")
 
-        self.mav_send = mavutil.mavlink_connection("udpout:127.0.0.1:14570")
+        # The result goes straight to the sender: PX4 never forwards a message
+        # back out of the link it came in on (swarmctl generate sets the URL).
+        self.mav_send = mavutil.mavlink_connection(
+            os.getenv("POLICY_ACK_URL", "udpout:127.0.0.1:14570")
+        )
 
         # Define OPA server URL
         self.opa_server = os.getenv(
