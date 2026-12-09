@@ -1,0 +1,27 @@
+# experiments/deployments/detect-and-relay.yml
+# yaml-language-server: $schema=../schema/deployment.schema.json
+apiVersion: sagely/v1alpha1
+kind: ServiceDeployment            # not "Deployment", to avoid confusion with Kubernetes
+metadata:
+  name: detect-and-relay
+  description: Survey drones detect and send to the edge; relay drones summarize to the cloud.
+
+drones:                            # groups of the infra
+  survey:
+    services: [client, detector]
+    send_to: edge                  # a cluster of the infra
+    callers: [same, relay]
+  relay:
+    services: [client, forwarder]
+    send_to: cloud
+    callers: [same]
+
+clusters:
+  edge:  {apps: {object_classification: {replicas: 1}}}
+  cloud: {apps: {object_classification: {replicas: 3}}}
+
+params:                            # per service, checked against its contract (D18)
+  detector: {rate_hz: 5, threshold: 0.5}
+  client:   {upload_hz: 1}
+
+policy: {initial: policies/base.rego, size_kb: 30}

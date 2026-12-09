@@ -1,0 +1,13 @@
+# experiments/deployments/edge-then-cloud.yml (setting 2)
+# yaml-language-server: $schema=../schema/deployment.schema.json
+apiVersion: sagely/v1alpha1
+kind: ServiceDeployment
+metadata: {name: edge-then-cloud}
+drones:
+  survey: {services: [client], send_to: edge}
+clusters:
+  edge:  {apps: {object_classification: {replicas: 1, send_to: cloud}}}
+  cloud: {apps: {collector: {replicas: 1}}}
+params:
+  client: {upload_hz: 1}
+policy: {initial: policies/base.rego}

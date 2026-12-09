@@ -1,0 +1,30 @@
+# experiments/sites/lab-gcs.yml (committed; no secrets)
+# yaml-language-server: $schema=../schema/site.schema.json
+apiVersion: sagely/v1alpha1
+kind: Site
+metadata: {name: lab-gcs}
+
+# Two machines: the GPU machine runs only Gazebo, and the GCS machine runs the
+# ground and the drones. sim_net is a Docker swarm overlay across the two
+# (D13). With a drone machine too, use lab-3pc. The run guide:
+# doc/20261202-guide-run-lab.md, section 14.
+hosts:
+  gpu1:                            # the GPU machine
+    docker: ssh://gpu1             # user and address in lab-gcs.local.yml
+    arch: arm64                    # aarch64: Gazebo from the Gazebo image (docker/gazebo)
+    roles: [gazebo]
+  ground1:                         # the GCS machine
+    docker: ssh://ground1
+    arch: amd64
+    roles: [ground, airframes, companions]
+    max_drones: 3
+
+network:
+  manager: gpu1                    # it starts the Docker swarm and creates sim_net
+  lan_mbit: 1000
+  sim_net:   {driver: overlay, subnet: 10.42.0.0/16}   # D13; Gazebo in a container
+  swarm_net: {driver: bridge, subnet: 10.43.0.0/16}    # all its containers are on ground1
+  pod_nets:  {pattern: 10.44.N.0/24}
+  link_nets: {pattern: 10.45.N.0/24}
+
+ground: {host: ground1}            # GCS, registry and the base station (D19)

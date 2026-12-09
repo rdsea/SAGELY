@@ -1,0 +1,319 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Ground": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "description": "the host with the role ground (D19)",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "title": "Host",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "title": "Ground",
+      "type": "object"
+    },
+    "Host": {
+      "additionalProperties": false,
+      "properties": {
+        "docker": {
+          "description": "unix:///var/run/docker.sock, ssh://host or tcp://host:port",
+          "pattern": "^(unix|ssh|tcp)://\\S+$",
+          "title": "Docker",
+          "type": "string"
+        },
+        "arch": {
+          "enum": [
+            "amd64",
+            "arm64"
+          ],
+          "title": "Arch",
+          "type": "string"
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "hardware profile, for service variants",
+          "title": "Profile"
+        },
+        "labels": {
+          "items": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "roles": {
+          "items": {
+            "enum": [
+              "gazebo",
+              "airframes",
+              "companions",
+              "ground"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Roles",
+          "type": "array"
+        },
+        "max_drones": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "airframes and companions are counted separately",
+          "title": "Max Drones"
+        },
+        "nic": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "parent card of swarm_net (D20)",
+          "title": "Nic"
+        }
+      },
+      "required": [
+        "docker",
+        "arch",
+        "roles"
+      ],
+      "title": "Host",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Equal to the file name without .yml.",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Network": {
+      "additionalProperties": false,
+      "properties": {
+        "manager": {
+          "anyOf": [
+            {
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "host of the Docker swarm manager (D13)",
+          "title": "Manager"
+        },
+        "lan_mbit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "LAN speed, for the camera check",
+          "title": "Lan Mbit"
+        },
+        "sim_net": {
+          "$ref": "#/$defs/SimNet"
+        },
+        "swarm_net": {
+          "$ref": "#/$defs/SwarmNet"
+        },
+        "pod_nets": {
+          "$ref": "#/$defs/PatternNet"
+        },
+        "link_nets": {
+          "$ref": "#/$defs/PatternNet"
+        }
+      },
+      "title": "Network",
+      "type": "object"
+    },
+    "PatternNet": {
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {
+          "description": "a network with N for the drone number, e.g. 10.44.N.0/24",
+          "pattern": "^[0-9.]*N[0-9.]*/[0-9]+$",
+          "title": "Pattern",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern"
+      ],
+      "title": "PatternNet",
+      "type": "object"
+    },
+    "SimNet": {
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "default": "bridge",
+          "description": "bridge: Gazebo runs on its host, and every drone there; overlay: a Docker swarm network across hosts, with Gazebo in a container (D13, D26)",
+          "enum": [
+            "bridge",
+            "overlay"
+          ],
+          "title": "Driver",
+          "type": "string"
+        },
+        "subnet": {
+          "default": "10.42.0.0/16",
+          "format": "ipv4network",
+          "title": "Subnet",
+          "type": "string"
+        }
+      },
+      "title": "SimNet",
+      "type": "object"
+    },
+    "SwarmNet": {
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "default": "bridge",
+          "description": "bridge: the drones and the ground on one host; macvlan or ipvlan: on the lab switch, from each host's wired card (D20); overlay: a Docker swarm network across hosts, like an overlay sim_net (D13)",
+          "enum": [
+            "bridge",
+            "macvlan",
+            "ipvlan",
+            "overlay"
+          ],
+          "title": "Driver",
+          "type": "string"
+        },
+        "subnet": {
+          "default": "10.43.0.0/16",
+          "format": "ipv4network",
+          "title": "Subnet",
+          "type": "string"
+        },
+        "gateway": {
+          "anyOf": [
+            {
+              "format": "ipv4",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gateway"
+        }
+      },
+      "title": "SwarmNet",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "sagely/v1alpha1",
+      "title": "Apiversion",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Site",
+      "title": "Kind",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "hosts": {
+      "minProperties": 1,
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "$ref": "#/$defs/Host"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 63
+      },
+      "title": "Hosts",
+      "type": "object"
+    },
+    "network": {
+      "$ref": "#/$defs/Network"
+    },
+    "ground": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Ground"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "hosts"
+  ],
+  "title": "SAGELY site file",
+  "type": "object"
+}

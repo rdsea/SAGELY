@@ -1,0 +1,353 @@
+# Istio and the SAGELY platform on one cluster of infrastructure/input.yml
+# (infrastructure/README.md):
+#
+#   ansible-playbook infrastructure/platform.yml -e cluster=edge
+#   ansible-playbook infrastructure/platform.yml -e cluster=cloud
+#
+# -e apps=DIR     also applies an application's manifests, for example
+#                 applications/object_classification/deployment/edge
+# -e cluster_kubeconfig=PATH  uses that kubeconfig, not the one in input.yml
+#                 (minikube; deploy_istio.sh does this)
+#
+# It runs on this machine and changes only that cluster. Its tools, and each
+# cluster's own OPA webhook certificate, go into infrastructure/.platform/
+# (gitignored). It replaces deploy_istio.sh, with the same steps.
+
+- name: Istio and the SAGELY platform
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  gather_subset: [min]
+  vars:
+    istio_version: 1.32.0 # design sketch D15: the newest 1.32 patch; Kubernetes 1.33-1.37
+    kubectl_version: v1.33.13
+    manifests: "{{ playbook_dir | dirname }}/src/sagely/k8s_deployment"
+    work: "{{ playbook_dir }}/.platform"
+    certs: "{{ work }}/{{ cluster }}"
+    arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+    kubectl: "{{ work }}/bin/kubectl-{{ kubectl_version }}"
+    kubectl_url: "https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/{{ arch }}/kubectl"
+    istioctl: "{{ work }}/bin/istio-{{ istio_version }}/istioctl"
+    istio_url: "https://github.com/istio/istio/releases/download/{{ istio_version }}/istioctl-{{ istio_version }}-linux-{{ arch }}.tar.gz"
+    opa_service: admission-controller.opa-istio.svc # the webhook's name in its certificate
+    cert_days: 1095
+  tasks:
+    # ------------------------------------------------------------ the cluster
+    - name: Check the cluster's name
+      tags: always
+      ansible.builtin.assert:
+        that: cluster is defined and cluster is match('^[A-Za-z0-9][A-Za-z0-9_-]*$')
+        fail_msg: "Give the cluster: -e cluster=NAME, a name in infrastructure/input.yml"
+        quiet: true
+
+    - name: Find the cluster's kubeconfig in input.yml
+      tags: always
+      when: cluster_kubeconfig is not defined
+      vars:
+        clusters: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/input.yml') | ansible.builtin.from_yaml).clusters }}"
+        entry: "{{ clusters[cluster] | default({}) }}"
+      block:
+        - name: Check that input.yml has the cluster, with a kubeconfig
+          ansible.builtin.assert:
+            that: entry.kubeconfig is defined
+            fail_msg: >-
+              {{ ('No cluster ' ~ cluster ~ ' in infrastructure/input.yml (' ~ (clusters | join(', ')) ~ ')')
+                 if entry == {} else ('Cluster ' ~ cluster ~ ' is provider ' ~ entry.provider ~ ': no Kubernetes there') }}
+            quiet: true
+
+        - name: Use the kubeconfig of input.yml
+          vars:
+            path: "{{ entry.kubeconfig | expanduser }}"
+          ansible.builtin.set_fact:
+            kubeconfig_path: "{{ path if path is abs else playbook_dir ~ '/' ~ path }}"
+
+    - name: Use the given kubeconfig
+      tags: always
+      when: cluster_kubeconfig is defined
+      ansible.builtin.set_fact:
+        kubeconfig_path: "{{ cluster_kubeconfig | expanduser | realpath }}"
+
+    - name: Look for the kubeconfig
+      tags: always
+      ansible.builtin.stat:
+        path: "{{ kubeconfig_path }}"
+      register: kubeconfig_file
+
+    - name: Check that the kubeconfig exists
+      tags: always
+      ansible.builtin.assert:
+        that: kubeconfig_file.stat.exists
+        fail_msg: "{{ kubeconfig_path }} does not exist: build cluster {{ cluster }} first (infrastructure/README.md)"
+        quiet: true
+
+    # -------------------------------------------------------------- the tools
+    - name: Make the folders for the tools and the certificates
+      tags: [tools, certs]
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - "{{ work }}/bin/istio-{{ istio_version }}"
+        - "{{ certs }}"
+
+    - name: Download kubectl {{ kubectl_version }}
+      tags: tools
+      ansible.builtin.get_url:
+        url: "{{ kubectl_url }}"
+        checksum: "sha256:{{ kubectl_url }}.sha256"
+        dest: "{{ kubectl }}"
+        mode: "0755"
+
+    - name: Download istioctl {{ istio_version }}
+      tags: tools
+      ansible.builtin.get_url:
+        url: "{{ istio_url }}"
+        checksum: "sha256:{{ istio_url }}.sha256"
+        dest: "{{ work }}/bin/istioctl-{{ istio_version }}-linux-{{ arch }}.tar.gz"
+        mode: "0644"
+
+    - name: Unpack istioctl
+      tags: tools
+      ansible.builtin.unarchive:
+        src: "{{ work }}/bin/istioctl-{{ istio_version }}-linux-{{ arch }}.tar.gz"
+        dest: "{{ work }}/bin/istio-{{ istio_version }}"
+        creates: "{{ istioctl }}"
+
+    # ---------------------------------------- the OPA webhook's certificate
+    # The one in opa_controller.yml expired on 2025-11-22, and the webhook
+    # fails closed: no pod could start in namespace default. Each cluster gets
+    # its own CA and certificate here; delete the folder to make new ones.
+    - name: Make the webhook's certificate authority
+      tags: certs
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -x509
+          - -newkey
+          - rsa:2048
+          - -nodes
+          - -days
+          - "{{ cert_days }}"
+          - -subj
+          - "/CN=opa-istio webhook CA ({{ cluster }})"
+          - -addext
+          - basicConstraints=critical,CA:TRUE
+          - -addext
+          - keyUsage=critical,keyCertSign,cRLSign
+          - -keyout
+          - "{{ certs }}/ca.key"
+          - -out
+          - "{{ certs }}/ca.crt"
+        creates: "{{ certs }}/ca.crt"
+
+    - name: Write the extensions of the webhook's certificate
+      tags: certs
+      ansible.builtin.copy:
+        dest: "{{ certs }}/server.ext"
+        mode: "0600"
+        content: |
+          basicConstraints = CA:FALSE
+          keyUsage = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage = serverAuth
+          subjectAltName = DNS:{{ opa_service }}
+
+    - name: Make the webhook's key
+      tags: certs
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -newkey
+          - rsa:2048
+          - -nodes
+          - -subj
+          - "/CN={{ opa_service }}"
+          - -keyout
+          - "{{ certs }}/server.key"
+          - -out
+          - "{{ certs }}/server.csr"
+        creates: "{{ certs }}/server.key"
+
+    - name: Sign the webhook's certificate
+      tags: certs
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - x509
+          - -req
+          - -in
+          - "{{ certs }}/server.csr"
+          - -CA
+          - "{{ certs }}/ca.crt"
+          - -CAkey
+          - "{{ certs }}/ca.key"
+          - -CAcreateserial
+          - -days
+          - "{{ cert_days }}"
+          - -extfile
+          - "{{ certs }}/server.ext"
+          - -out
+          - "{{ certs }}/server.crt"
+        creates: "{{ certs }}/server.crt"
+
+    - name: Check the certificate (from the CA, valid for 30 more days)
+      tags: certs
+      ansible.builtin.shell: openssl verify -CAfile ca.crt server.crt && openssl x509 -checkend 2592000 -noout -in server.crt
+      args:
+        chdir: "{{ certs }}"
+      register: cert_check
+      changed_when: false
+      failed_when: false
+
+    - name: Stop if the certificate is not good
+      tags: certs
+      when: cert_check.rc != 0
+      ansible.builtin.fail:
+        msg: "The OPA webhook's certificate in {{ certs }} does not match its CA, or expires within 30 days. Delete that folder and run this again."
+
+    - name: Read the certificates
+      tags: certs
+      ansible.builtin.slurp:
+        src: "{{ certs }}/{{ item }}"
+      loop: [ca.crt, server.crt, server.key]
+      register: pem
+      no_log: true
+
+    - name: Write opa_controller.yml with this cluster's certificate
+      tags: certs
+      vars:
+        source: "{{ lookup('ansible.builtin.file', manifests ~ '/istio-opa/opa_controller.yml') }}"
+        crt_block: '(?m)^  tls\.crt: \|-\n(?:    [A-Za-z0-9+/=]+\n)+'
+        key_block: '(?m)^  tls\.key: \|-\n(?:    [A-Za-z0-9+/=]+\n)+'
+        ca_block: '(?m)^      caBundle: \|-\n(?:        [A-Za-z0-9+/=]+\n)+'
+      ansible.builtin.copy:
+        dest: "{{ certs }}/opa_controller.yml"
+        mode: "0600"
+        content: >-
+          {{ source
+             | regex_replace(crt_block, '  tls.crt: ' ~ pem.results[1].content ~ '\n')
+             | regex_replace(key_block, '  tls.key: ' ~ pem.results[2].content ~ '\n')
+             | regex_replace(ca_block, '      caBundle: ' ~ pem.results[0].content ~ '\n') }}
+      no_log: true
+
+    - name: Check the written opa_controller.yml
+      tags: certs
+      vars:
+        docs: "{{ lookup('ansible.builtin.file', certs ~ '/opa_controller.yml') | ansible.builtin.from_yaml_all | select | list }}"
+        secret: "{{ docs | selectattr('kind', 'equalto', 'Secret') | first }}"
+        webhook: "{{ docs | selectattr('kind', 'equalto', 'MutatingWebhookConfiguration') | first }}"
+      ansible.builtin.assert:
+        that:
+          - secret.data['tls.crt'] == pem.results[1].content
+          - secret.data['tls.key'] == pem.results[2].content
+          - webhook.webhooks | map(attribute='clientConfig.caBundle') | unique | list == [pem.results[0].content]
+        fail_msg: "The certificate did not go into {{ certs }}/opa_controller.yml: did the manifest's layout change?"
+        quiet: true
+
+    # ------------------------------------------------- changes to the cluster
+    - name: Change cluster {{ cluster }}
+      environment:
+        KUBECONFIG: "{{ kubeconfig_path }}"
+      block:
+        - name: Reach the cluster
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", get, nodes]
+          changed_when: false
+
+        - name: Look for Traefik
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", -n, kube-system, get, service, traefik, -o, name, --ignore-not-found]
+          register: traefik
+          changed_when: false
+
+        - name: Stop if Traefik holds ports 80 and 443
+          when: traefik.stdout != ""
+          ansible.builtin.fail:
+            msg: >-
+              Traefik holds ports 80 and 443 on cluster {{ cluster }}, so Istio's gateway
+              cannot take them. Turn Traefik off where the cluster is built: for
+              cPouta-to-k3s, add --disable=traefik to extra_server_args and run its k3s
+              step again (infrastructure/README.md).
+
+        - name: Install Istio {{ istio_version }} with SAGELY's mesh settings (tracing, OPA)
+          ansible.builtin.command:
+            argv: ["{{ istioctl }}", install, -y, -f, "{{ manifests }}/monitoring/external_provider.yml"]
+          changed_when: true
+
+        - name: Apply the OPA admission controller
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", apply, -f, "{{ certs }}/opa_controller.yml"]
+          register: opa
+          changed_when: opa.stdout_lines | reject('search', ' unchanged$') | list | length > 0
+
+        - name: Restart the admission controller on a new certificate
+          when: "'secret/server-cert configured' in opa.stdout"
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", -n, opa-istio, rollout, restart, deployment/admission-controller]
+          changed_when: true
+
+        - name: Wait for the admission controller
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", -n, opa-istio, rollout, status, deployment/admission-controller, --timeout=300s]
+          changed_when: false
+
+        - name: Apply OPA's settings, tracing and metrics
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", apply, -f, "{{ manifests }}/{{ item }}"]
+          loop:
+            - istio-opa/opa_authz.yml
+            - istio-opa/opa_config.yml
+            - monitoring/jaeger_istio.yml
+            - monitoring/enable_tracing.yml
+            - monitoring/prometheus.yml
+          register: applied
+          changed_when: applied.stdout_lines | reject('search', ' unchanged$') | list | length > 0
+
+        - name: Turn on both sidecars, Istio's and OPA's, in namespace default
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", label, --overwrite, namespace, default, istio-injection=enabled, opa-istio-injection=enabled]
+          register: labeled
+          changed_when: "'not labeled' not in labeled.stdout"
+
+        - name: Apply namespace platform-context
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", apply, -f, "{{ manifests }}/policy_deployment/platform_context.yml"]
+          register: namespace
+          changed_when: namespace.stdout is not search(' unchanged$')
+
+        - name: Turn on Istio's sidecar in platform-context (not OPA's)
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", label, --overwrite, namespace, platform-context, istio-injection=enabled]
+          register: labeled
+          changed_when: "'not labeled' not in labeled.stdout"
+
+        - name: Apply the platform's services and the routes
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", apply, -f, "{{ manifests }}/{{ item }}"]
+          loop:
+            - policy_deployment/service_discovery.yml
+            - policy_deployment/context_management.yml
+            - istio/application_gateway.yml
+            - istio/virtual_services.yml
+            - istio/destination_rules.yml
+          register: applied
+          changed_when: applied.stdout_lines | reject('search', ' unchanged$') | list | length > 0
+
+        - name: Apply the application
+          when: apps is defined
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", apply, -f, "{{ apps | realpath }}"]
+          register: applied
+          changed_when: applied.stdout_lines | reject('search', ' unchanged$') | list | length > 0
+
+        - name: Read the gateway's service
+          ansible.builtin.command:
+            argv: ["{{ kubectl }}", -n, istio-system, get, service, istio-ingressgateway]
+          register: gateway
+          changed_when: false
+
+        - name: Show the gateway (the ground's uplink calls its port 80)
+          ansible.builtin.debug:
+            msg: "{{ gateway.stdout_lines }}"

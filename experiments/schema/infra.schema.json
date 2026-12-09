@@ -1,0 +1,411 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Camera": {
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "description": "pixels",
+          "minimum": 1,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "description": "pixels",
+          "minimum": 1,
+          "title": "Height",
+          "type": "integer"
+        },
+        "rate_hz": {
+          "description": "frames per second",
+          "exclusiveMinimum": 0,
+          "title": "Rate Hz",
+          "type": "number"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "rate_hz"
+      ],
+      "title": "Camera",
+      "type": "object"
+    },
+    "ClusterSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "workers": {
+          "default": 0,
+          "description": "nodes besides the k3s server",
+          "minimum": 0,
+          "title": "Workers",
+          "type": "integer"
+        }
+      },
+      "title": "ClusterSpec",
+      "type": "object"
+    },
+    "CompanionLabels": {
+      "additionalProperties": false,
+      "properties": {
+        "labels": {
+          "description": "hosts with the role companions and all these labels",
+          "items": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Labels",
+          "type": "array"
+        }
+      },
+      "required": [
+        "labels"
+      ],
+      "title": "CompanionLabels",
+      "type": "object"
+    },
+    "DroneGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "size": {
+          "description": "number of drones in the group",
+          "maximum": 139,
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        },
+        "spares": {
+          "default": 0,
+          "description": "drones that join later, once the GCS accepts them (doc/20261203-design-join-and-missions.md, 4.1)",
+          "maximum": 139,
+          "minimum": 0,
+          "title": "Spares",
+          "type": "integer"
+        },
+        "model": {
+          "description": "Gazebo model of the airframe, e.g. x500_sagely_cam",
+          "maxLength": 63,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Model",
+          "type": "string"
+        },
+        "camera": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Camera"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "default: the model's camera"
+        },
+        "spawn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Spawn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "default: today's layout (S1 plan, 5)"
+        },
+        "companion": {
+          "default": "with_airframe",
+          "description": "where the drone's containers run: with_airframe, or {labels: [...]}",
+          "oneOf": [
+            {
+              "const": "with_airframe",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/CompanionLabels"
+            }
+          ],
+          "title": "Companion"
+        }
+      },
+      "required": [
+        "size",
+        "model"
+      ],
+      "title": "DroneGroup",
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "netem values added on one hop. Empty: nothing added.",
+      "properties": {
+        "delay": {
+          "anyOf": [
+            {
+              "examples": [
+                "20ms",
+                "1.5s"
+              ],
+              "pattern": "^((?:\\d+(?:\\.\\d*)?|\\.\\d+))(us|ms|s)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delay"
+        },
+        "jitter": {
+          "anyOf": [
+            {
+              "examples": [
+                "20ms",
+                "1.5s"
+              ],
+              "pattern": "^((?:\\d+(?:\\.\\d*)?|\\.\\d+))(us|ms|s)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jitter"
+        },
+        "loss": {
+          "anyOf": [
+            {
+              "examples": [
+                "1%",
+                "0.5%"
+              ],
+              "pattern": "^((?:\\d+(?:\\.\\d*)?|\\.\\d+))%$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loss"
+        },
+        "rate": {
+          "anyOf": [
+            {
+              "examples": [
+                "500kbit",
+                "20mbit"
+              ],
+              "pattern": "^((?:\\d+(?:\\.\\d*)?|\\.\\d+))(bit|kbit|mbit|gbit)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rate"
+        }
+      },
+      "title": "Link",
+      "type": "object"
+    },
+    "Links": {
+      "additionalProperties": false,
+      "properties": {
+        "radio": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Link"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "drone <-> base station; the rate is shared"
+        },
+        "uav_uav": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Link"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "drone <-> drone"
+        },
+        "backhaul": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Link"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "base station <-> cloud, on top of the WAN"
+        }
+      },
+      "title": "Links",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Equal to the file name without .yml.",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Spawn": {
+      "additionalProperties": false,
+      "description": "Drone j of the group (j = 0, 1, ...) starts at origin + j * step.",
+      "properties": {
+        "origin": {
+          "description": "[x, y, z] of the group's first drone in the world, in meters",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Origin",
+          "type": "array"
+        },
+        "yaw": {
+          "default": 0.0,
+          "description": "radians, the same for every drone of the group",
+          "title": "Yaw",
+          "type": "number"
+        },
+        "step": {
+          "description": "[dx, dy] from one drone to the next, in meters",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Step",
+          "type": "array"
+        }
+      },
+      "required": [
+        "origin",
+        "step"
+      ],
+      "title": "Spawn",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "sagely/v1alpha1",
+      "title": "Apiversion",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Infra",
+      "title": "Kind",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "world": {
+      "default": "drones_world",
+      "description": "Gazebo world",
+      "maxLength": 63,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "World",
+      "type": "string"
+    },
+    "drones": {
+      "description": "groups of drones; their order sets the drone numbers, from 101",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "$ref": "#/$defs/DroneGroup"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 63
+      },
+      "title": "Drones",
+      "type": "object"
+    },
+    "clusters": {
+      "description": "built by infrastructure/",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "$ref": "#/$defs/ClusterSpec"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 63
+      },
+      "title": "Clusters",
+      "type": "object"
+    },
+    "registry": {
+      "default": "ground",
+      "description": "D16",
+      "enum": [
+        "ground",
+        "edge"
+      ],
+      "title": "Registry",
+      "type": "string"
+    },
+    "links": {
+      "$ref": "#/$defs/Links",
+      "description": "hops with netem (testbed 4)"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata"
+  ],
+  "title": "SAGELY infra file",
+  "type": "object"
+}

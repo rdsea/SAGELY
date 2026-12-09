@@ -1,0 +1,32 @@
+# experiments/infra/edge-cloud.yml
+# yaml-language-server: $schema=../schema/infra.schema.json
+apiVersion: sagely/v1alpha1
+kind: Infra
+metadata:
+  name: edge-cloud
+  description: Two groups of drones, an edge cluster on the LAN and a cloud cluster.
+
+world: drones_world
+
+drones:                            # groups of drones
+  survey:
+    size: 4
+    model: x500_sagely_cam         # SAGELY model with a small camera (design sketch 5.3)
+    camera: {width: 640, height: 480, rate_hz: 10}
+    spawn: {origin: [268.0, -128.0, 3.9], step: [4.0, 0.0]}   # drone j at origin + j * step
+    companion: {labels: [jetson]}  # default: with_airframe
+  relay:
+    size: 2
+    model: x500_sagely_cam
+    spawn: {origin: [268.0, -140.0, 3.9], step: [4.0, 0.0]}
+
+clusters:                          # built by infrastructure/
+  edge:  {workers: 0}              # one k3s server, which also runs the apps
+  cloud: {workers: 3}
+
+registry: ground                   # ground | edge (D16)
+
+links:                             # hops, added with netem (testbed doc, section 4)
+  radio:    {delay: 20ms, jitter: 5ms, loss: 1%, rate: 20mbit}   # drone <-> base station, shared
+  uav_uav:  {delay: 5ms, jitter: 2ms, loss: 0%}                  # drone <-> drone
+  backhaul: {}                                                    # base station <-> cloud: the real WAN

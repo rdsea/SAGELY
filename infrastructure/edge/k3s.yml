@@ -1,0 +1,93 @@
+# k3s with Cilium on the edge's machines (infrastructure/README.md):
+#   ansible-playbook -i infrastructure/edge/inventory.local.yml infrastructure/edge/k3s.yml
+# Then infrastructure/edge/k3s.yaml is the kubeconfig. To fetch it again,
+# delete it and run this again.
+
+- name: K3s, by k3s-ansible
+  ansible.builtin.import_playbook: k3s.orchestration.site
+
+- name: The edge's kubeconfig, on this machine
+  hosts: server[0]
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Look for the kubeconfig
+      ansible.builtin.stat:
+        path: "{{ kubeconfig }}"
+      delegate_to: localhost
+      become: false
+      register: edge_kubeconfig
+
+    - name: Fetch the kubeconfig
+      when: not edge_kubeconfig.stat.exists
+      ansible.builtin.fetch:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: "{{ kubeconfig }}"
+        flat: true
+
+    - name: Point the kubeconfig to the server's address
+      ansible.builtin.replace:
+        path: "{{ kubeconfig }}"
+        regexp: 'https://127\.0\.0\.1:'
+        replace: "https://{{ api_endpoint | ansible.utils.ipwrap }}:"
+      delegate_to: localhost
+      become: false
+
+    - name: Keep the kubeconfig private (it holds the admin key)
+      ansible.builtin.file:
+        path: "{{ kubeconfig }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+- name: Cilium, the edge's network
+  hosts: server[0]
+  gather_facts: true
+  gather_subset: [min]
+  become: true
+  vars:
+    cli_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+    cli_url: "https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-{{ cli_arch }}.tar.gz"
+    cli_archive: "/usr/local/src/cilium-cli-{{ cilium_cli_version }}-{{ cli_arch }}.tar.gz"
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  tasks:
+    - name: Download the Cilium CLI {{ cilium_cli_version }}
+      ansible.builtin.get_url:
+        url: "{{ cli_url }}"
+        checksum: "sha256:{{ cli_url }}.sha256sum"
+        dest: "{{ cli_archive }}"
+        mode: "0644"
+
+    - name: Install the Cilium CLI
+      ansible.builtin.unarchive:
+        src: "{{ cli_archive }}"
+        dest: /usr/local/bin
+        remote_src: true
+
+    - name: Look for Cilium in the cluster
+      ansible.builtin.command: k3s kubectl -n kube-system get daemonset cilium -o name --ignore-not-found
+      register: cilium_daemonset
+      changed_when: false
+
+    - name: Install Cilium {{ cilium_version }}, with the edge's pod range
+      when: cilium_daemonset.stdout == ""
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/cilium
+          - install
+          - --version
+          - "{{ cilium_version }}"
+          - --set
+          - ipam.mode=cluster-pool
+          - --set
+          - "ipam.operator.clusterPoolIPv4PodCIDRList[0]={{ edge_pod_cidr }}"
+      changed_when: true
+
+    - name: Wait until Cilium is ready
+      ansible.builtin.command: /usr/local/bin/cilium status --wait --wait-duration 10m
+      changed_when: false
+
+    - name: Wait until every node is Ready
+      ansible.builtin.command: k3s kubectl wait --for=condition=Ready nodes --all --timeout=300s
+      changed_when: false

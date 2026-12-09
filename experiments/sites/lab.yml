@@ -1,0 +1,41 @@
+# experiments/sites/lab.yml (committed; no secrets)
+# yaml-language-server: $schema=../schema/site.schema.json
+apiVersion: sagely/v1alpha1
+kind: Site
+metadata: {name: lab}
+
+hosts:                             # the machines of the testbed doc, section 3
+  ws1:
+    docker: unix:///var/run/docker.sock
+    arch: amd64
+    profile: x86-igpu
+    roles: [gazebo, airframes, companions]
+    max_drones: 8
+  agx-orin-1:
+    docker: ssh://agx-orin-1       # user and address in lab.local.yml
+    arch: arm64
+    profile: agx-orin
+    labels: [jetson]
+    roles: [companions]
+    max_drones: 4
+  orin-nano-1:
+    docker: ssh://orin-nano-1
+    arch: arm64
+    profile: orin-nano
+    labels: [jetson]
+    roles: [companions]
+    max_drones: 1
+  ground1:
+    docker: ssh://ground1
+    arch: amd64
+    roles: [ground]                # also runs the edge k3s, from infrastructure/input.yml
+
+network:
+  manager: ws1                     # Docker swarm manager (D13)
+  lan_mbit: 1000
+  sim_net:   {subnet: 10.42.0.0/16}
+  swarm_net: {driver: macvlan, subnet: 10.43.0.0/16, gateway: 10.43.255.254}   # D19, D20; parent: each host's nic
+  pod_nets:  {pattern: 10.44.N.0/24}
+  link_nets: {pattern: 10.45.N.0/24}                     # D14
+
+ground: {host: ground1}            # GCS, registry and the base station (D19)

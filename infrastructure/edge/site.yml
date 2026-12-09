@@ -1,0 +1,9 @@
+# The GCS machine and the edge cluster, in order (infrastructure/README.md):
+#   ansible-playbook -i infrastructure/edge/inventory.local.yml infrastructure/edge/site.yml
+# The ground comes later, with ground.yml: generate needs the edge's kubeconfig first.
+
+- name: Docker
+  ansible.builtin.import_playbook: base.yml
+
+- name: K3s with Cilium
+  ansible.builtin.import_playbook: k3s.yml

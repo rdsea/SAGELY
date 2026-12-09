@@ -94,7 +94,9 @@ RUN chmod +x /root/drone/src/object_classification/scripts/trigger_request.sh &&
 # ROS2 tasks --  Create and build workspace
 RUN mkdir -p /root/drone/src/data
 
-RUN wget -O /tmp/etcd.tar.gz https://github.com/etcd-io/etcd/releases/download/v3.6.0/etcd-v3.6.0-linux-amd64.tar.gz && \
+# TARGETARCH (amd64 or arm64) comes from the build, so one Dockerfile serves both.
+ARG TARGETARCH
+RUN wget -O /tmp/etcd.tar.gz https://github.com/etcd-io/etcd/releases/download/v3.6.0/etcd-v3.6.0-linux-${TARGETARCH:-amd64}.tar.gz && \
   tar -xzvf /tmp/etcd.tar.gz -C scripts/ --strip-components=1 && \
   rm /tmp/etcd.tar.gz
 

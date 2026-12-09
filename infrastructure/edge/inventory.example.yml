@@ -1,0 +1,24 @@
+# The edge's machines. Copy this file to inventory.local.yml (gitignored) and
+# fill it in (infrastructure/README.md). Name each machine as in the site file
+# (experiments/sites/), so that networks.sh finds it.
+k3s_cluster:
+  children:
+    server:
+      hosts:
+        ground1:
+          # The machine's LAN address: the kubeconfig's server, and the
+          # gateway that the ground's uplink calls on port 80.
+          ansible_host: 192.168.1.50
+    agent:
+      hosts: {}
+      # One more machine per worker of the infra file's edge cluster:
+      # hosts:
+      #   orin1: {ansible_host: 192.168.1.51}
+  vars:
+    ansible_user: ubuntu
+
+# The GCS machine: Docker and the ground's containers (base.yml, ground.yml).
+ground:
+  hosts:
+    ground1:
+      nic: enp3s0 # its wired card: the parent of swarm_net (site local file)

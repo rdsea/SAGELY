@@ -1,0 +1,29 @@
+# Settings of the edge cluster, for k3s-ansible and k3s.yml.
+
+# The versions of the cloud cluster (cPouta-to-k3s), so that both behave alike.
+k3s_version: v1.33.0+k3s1
+cilium_version: 1.18.0
+cilium_cli_version: v0.20.3
+
+# The edge's own address ranges. The defaults clash with SAGELY's networks:
+# k3s takes 10.42.0.0/16 (sim_net) and 10.43.0.0/16 (swarm_net), and Cilium's
+# pool is 10.0.0.0/8. Hard to change once the cluster runs.
+edge_pod_cidr: 10.52.0.0/16
+edge_service_cidr: 10.53.0.0/16
+
+# k3s's /etc/rancher/k3s/config.yaml. No flannel: Cilium is the network. No
+# Traefik: Istio's gateway takes ports 80 and 443. k3s-ansible also opens these
+# ranges in ufw, when ufw is on.
+server_config_yaml: |
+  flannel-backend: none
+  disable-network-policy: true
+  disable:
+    - traefik
+  cluster-cidr: {{ edge_pod_cidr }}
+  service-cidr: {{ edge_service_cidr }}
+
+api_endpoint: "{{ hostvars[groups['server'][0]]['ansible_host'] | default(groups['server'][0]) }}"
+
+# The kubeconfig, on this machine: infrastructure/edge/k3s.yaml (gitignored),
+# the path in infrastructure/input.yml.
+kubeconfig: "{{ inventory_dir }}/k3s.yaml"

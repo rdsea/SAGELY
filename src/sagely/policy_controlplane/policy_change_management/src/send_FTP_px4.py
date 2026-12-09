@@ -113,7 +113,7 @@ def send_ftp_command(conn, opcode, size=0, session=0, offset=0, data=b""):
     payload = struct.pack("<BBHII", opcode, 0, session, size, offset) + data
     conn.mav.file_transfer_protocol_send(
         target_network=0,
-        target_system=1,  # PX4 system ID
+        target_system=0,  # any: each drone has its own sysid, from 101 (Plan A)
         target_component=1,  # PX4 Autopilot component
         payload=payload.ljust(251, b"\0"),  # Pad payload to 251 bytes
     )

@@ -1,0 +1,71 @@
+# Docker on the GCS machine, for the ground's containers (infrastructure/README.md):
+#   ansible-playbook -i infrastructure/edge/inventory.local.yml infrastructure/edge/base.yml
+# A machine that has Docker and Compose keeps them.
+
+- name: Docker on the GCS machine
+  hosts: ground
+  gather_facts: true
+  gather_subset: [min]
+  become: true
+  vars:
+    deb_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+  tasks:
+    - name: Look for Docker
+      ansible.builtin.command: docker --version
+      register: docker_cli
+      changed_when: false
+      failed_when: false
+
+    - name: Look for Docker Compose
+      ansible.builtin.command: docker compose version
+      register: docker_compose
+      changed_when: false
+      failed_when: false
+
+    - name: Stop when Docker has no Compose
+      when: docker_cli.rc == 0 and docker_compose.rc != 0
+      ansible.builtin.fail:
+        msg: >-
+          Docker is here, but not Docker Compose v2. Install the Compose plugin
+          (docker-compose-plugin, or docker-compose-v2 on Ubuntu), then run this again.
+
+    - name: Install Docker from Docker's apt repository
+      when: docker_cli.rc != 0
+      block:
+        - name: Check that the machine runs Ubuntu
+          ansible.builtin.assert:
+            that: ansible_distribution == "Ubuntu"
+            fail_msg: "This installs Docker on Ubuntu only. Install Docker yourself, then run this again."
+
+        - name: Make the folder for apt keys
+          ansible.builtin.file:
+            path: /etc/apt/keyrings
+            state: directory
+            mode: "0755"
+
+        - name: Add Docker's key
+          ansible.builtin.get_url:
+            url: https://download.docker.com/linux/ubuntu/gpg
+            dest: /etc/apt/keyrings/docker.asc
+            mode: "0644"
+
+        - name: Add Docker's repository
+          ansible.builtin.apt_repository:
+            repo: >-
+              deb [arch={{ deb_arch }} signed-by=/etc/apt/keyrings/docker.asc]
+              https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable
+            filename: docker
+
+        - name: Install Docker Engine and Compose
+          ansible.builtin.apt:
+            name: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+            update_cache: true
+
+    - name: Let {{ ansible_user }} use Docker (the docker group is root's equal)
+      ansible.builtin.user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: true
+
+    - name: Log in again, so a new group counts
+      ansible.builtin.meta: reset_connection

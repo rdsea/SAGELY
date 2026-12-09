@@ -1,0 +1,58 @@
+# The ground's containers from `swarmctl generate`, on the GCS machine
+# (infrastructure/README.md). Run it after generate:
+#   ansible-playbook -i infrastructure/edge/inventory.local.yml infrastructure/edge/ground.yml -e build=build/lab
+# It does the ground's steps of build/lab/README.md: networks.sh, then compose.
+
+- name: The ground, on the GCS machine
+  hosts: ground
+  gather_facts: false
+  vars:
+    # Absolute: copy would look for a relative path next to this playbook.
+    build_dir: "{{ build | realpath }}"
+    remote: "~/sagely/{{ build_dir | basename }}"
+    site_host: "{{ inventory_hostname }}" # its name in the site file
+  tasks:
+    - name: Check that the folder from generate is given
+      ansible.builtin.assert:
+        that: build is defined
+        fail_msg: "Give the folder from ./swarmctl generate: -e build=DIR"
+        quiet: true
+
+    - name: Look for the folder from generate
+      ansible.builtin.stat:
+        path: "{{ build_dir }}/ground/compose.yml"
+      delegate_to: localhost
+      register: generated
+
+    - name: Check the folder from generate
+      ansible.builtin.assert:
+        that: generated.stat.exists
+        fail_msg: "No {{ build_dir }}/ground/compose.yml: run ./swarmctl generate, and give its folder: -e build=DIR"
+        quiet: true
+
+    - name: Make the folder on the machine
+      ansible.builtin.file:
+        path: "{{ remote }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy the ground's files and networks.sh
+      ansible.builtin.copy:
+        src: "{{ build_dir }}/{{ item }}"
+        dest: "{{ remote }}/"
+        mode: preserve
+      loop: [ground, networks.sh]
+
+    - name: Create the networks (once; it stops if one exists with other addresses)
+      ansible.builtin.command:
+        argv: "{{ ['./networks.sh', site_host] + ([nic] if nic is defined else []) }}"
+        chdir: "{{ remote }}"
+      register: networks
+      changed_when: "': created' in networks.stdout"
+
+    - name: Start the ground
+      ansible.builtin.command:
+        argv: [docker, compose, -f, ground/compose.yml, up, -d, --build]
+        chdir: "{{ remote }}"
+      register: compose
+      changed_when: compose.stderr is search('Started|Recreated|Built')

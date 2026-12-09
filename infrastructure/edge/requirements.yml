@@ -1,0 +1,13 @@
+# The Ansible collections of the edge playbooks (infrastructure/README.md):
+#   ansible-galaxy collection install -r infrastructure/edge/requirements.yml
+# They need ansible-core 2.19 or newer, and netaddr in Ansible's Python.
+collections:
+  - name: https://github.com/k3s-io/k3s-ansible.git
+    type: git
+    version: 1.2.2 # k3s.orchestration
+  - name: ansible.utils # ipwrap, used by k3s-ansible; needs netaddr
+    version: 6.1.1
+  - name: community.general
+    version: 14.0.1
+  - name: ansible.posix
+    version: 2.2.2

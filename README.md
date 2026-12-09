@@ -10,12 +10,20 @@ SAGELY is a framework for context-aware, holistic service policy enforcement acr
   - Policy-oriented development, such as policy generation and policy conflict resolution
   - UAV swarm coordination along with monitoring
 
+## Start here
+
+For the testbed (a GPU machine for Gazebo, a GCS PC, the edge and the cloud),
+read [the start guide](doc/20261201-guide-start.md) first. It gives the order
+of the work and the files you change. For the whole picture on one page (how we declare
+the infrastructure, deploy the services on it, and define and deploy their
+policies), read [the overview](doc/20261207-overview.md).
+
 ## Components and  Features
 
 SAGELY includes:
 
 - **[Swarm Simulation](./swarm_simulation/)**: We utilize the Software-In-The-Loop (SITL) simulator concept to simulate a swarm of drones using [Gazebo](https://github.com/gazebosim/gz-sim), [PX4](https://github.com/PX4/PX4-Autopilot), and Robot Operating System (ROS) version 2 Jazzy. It allows for the creation of a network of drones, each with its own set of services.
-  - **Swarm Generation Utility**: The `swarm_simulation/generation_drones` directory contains a utility to automatically generate configurations for a swarm of drones. By editing the `input_config.yml` file, you can specify the number of drones, their IP addresses, and other parameters. The `generation_drones.py` script will then generate the necessary `docker-compose` files to launch the swarm.
+  - **Swarm Generation Utility**: `./swarmctl` places the drones of an infra file (`experiments/infra/`) and the services of a deployment file (`experiments/deployments/`) on a site's machines (`swarmctl plan`), then writes the `docker compose` projects that run them (`swarmctl generate`): one per drone, and one for the ground services. See [experiments/README.md](./experiments/README.md).
   - >TODO: Decouple etcd consensus and ros2-based application
 
 - **[SAGELY Framework](./src/sagely/)**: responsible for policy management and enforcement. It consists of the following services:
@@ -40,6 +48,7 @@ SAGELY includes:
 - [Tilt](https://docs.tilt.dev/install.html)
 - [kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl/)
 - [Python](https://www.python.org/downloads/)
+- [Ansible](https://docs.ansible.com/ansible/latest/installation_guide/) (ansible-core 2.19 or newer), for `infrastructure/deploy_istio.sh` and the testbed's clusters
 
 ### Application 
   Let use our example [object_classification](https://github.com/rdsea/object_classification_v2.git), but you may need to take a look on the README of the application to create `onnx_model` and copy to the `applications/object_classification/src/inference/`
@@ -67,6 +76,8 @@ There are two ways to set up the environment:
    cd ./applications/object_classification/deployment/edge/
    ./apply.sh
    ```
+
+   `deploy_istio.sh` runs `infrastructure/platform.yml` (Ansible) on the cluster of your kubeconfig: Istio 1.32, then the SAGELY platform, with a new OPA webhook certificate. For the testbed's clusters (the cloud on cPouta, the edge k3s), see [infrastructure/README.md](infrastructure/README.md).
 
 #### For a quick local setup:
 
@@ -106,40 +117,30 @@ This will create a new directory named `resultX` (where X is a number) and store
    ```
 
 2. **Create a network of drones:**
-  
-   - **Create env and install requirements:** 
+
+   - **Create the env:** `./swarmctl` runs with `swarm_simulation/.venv`:
      ```bash
-     uv init  # OR rye init and rye sync
-     uv sync
+     cd swarm_simulation && uv sync && cd ..
      ```
 
-   - **Configure the swarm:** Fill in the configuration file `swarm_simulation/generation_drones/input_config.yml`.
-   - **Generate the drone configurations:**
+   - **Describe the swarm:** the drones in an infra file (`experiments/infra/`), their services in a deployment file (`experiments/deployments/`). The machines are a site (`experiments/sites/`); the built-in site `local` is this machine.
+   - **Place it, and write the files that run it:**
 
      ```bash
-     python ./swarm_simulation/generation_drones/generation_drones.py input_config.yml
+     ./swarmctl plan ground-edge-cloud -d edge-then-cloud --out build/local
+     ./swarmctl generate build/local/placement.yml --images <folder of .jpg images> \
+       --gateway edge=http://192.168.49.2 --uplink-network minikube
      ```
-     The `outputs/` contains:
-     - `dockercompose_config` folder in which contains the docker compose files for each drone 
-     - `envoy_config` folder in which contains the envoy configuration files for each drone
-     - `tmuxinator_config` folder in which contains the tmuxinator configuration files for each drone
+     `--gateway` says where the ground's uplink forwards the drones' calls to a cluster (here: the minikube edge). On the lab, the gateways come from `infrastructure/input.yml` instead ([infrastructure/README.md](infrastructure/README.md)). `build/local/` then contains:
+     - `drones/drone_<n>/`: one compose project per drone (PX4, the client, Envoy, OPA)
+     - `ground/`: the ground's compose project (`uplink` to the clusters, `gcs_router` for MAVLink)
+     - `networks.sh`, which creates the Docker networks
+     - `README.md`, with the commands in order: networks, Gazebo, ground, drones, and checks
 
-   - **Run the drones:**
-
-     ```bash
-     docker compose -f ./swarm_simulation/generation_drones/outputs/dockercompose_config/docker-compose-drone_XXX.yml up -d
-     ```
-
-     Replace `XXX` with the ID of the drone.
-
-     **Note:** It is crucial to ensure that the drone ID (`XXX`) is consistent across all configuration files, including `swarm_simulation/config/client_config.yaml` and any policy files (e.g., `policy.rego`).
-
-3. **Simulate Gazebo environment:**
-
-   If you want to simulate a Gazebo environment, run the following command:
+3. **Run it:** follow `build/local/README.md`. Gazebo runs on the host:
 
    ```bash
-   python ./simulation-gazebo/script/simulation-gazebo --gz_partition relay --gz_ip 192.168.132.1 --world drones_world
+   python3 swarm_simulation/scripts/simulation-gazebo --world drones_world --gz_partition relay --gz_ip 10.42.255.1
    ```
 
 ### Policy Management
@@ -158,10 +159,11 @@ This will create a new directory named `resultX` (where X is a number) and store
   cd src/sagely/policy_controlplane/policy_change_management/
   python src/send_FTP_px4.py \
     --file-policy <rego_policy_path>  \
-    --uav <UAV_name> udpout:<UAV_IP>:14560 udp:0.0.0.0:14551 \
+    --uav-config <folder of swarmctl generate>/policy_push.yaml \
     --runs <Number_of_runs>
   ```
-  - Here, we provide two basic example `policy_change_management/policy/policy_drone_allow.rego` and `policy_change_management/policy/policy_drone_deny.rego`
+  - `policy_push.yaml` lists each drone at its `sim_net` address (`udpout:10.42.0.<n>:14560`) and the port where the drone sends its result (`udp:0.0.0.0:<16000 + n>`). Run the sender on the drones' machine. `--uav NAME UAV_URL LOCAL_URL` gives one drone by hand.
+  - Here, we provide two basic examples: `policy_change_management/policy/policy_drone_allow.rego` and `policy_change_management/policy/policy_drone_decline.rego`
 
 ### Some Basic Tests/Checks for the Deployments
 - If you look carefully from `src/sagely/k8s_deployment/istio-opa/opa_config.yml`, after the deployment, only username from header called `alice` or `bob` or `charlie` can have some basic permisison. Therefore, most requests coming to the `minikube` are rejected.
