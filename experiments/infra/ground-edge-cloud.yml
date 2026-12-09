@@ -1,0 +1,26 @@
+# experiments/infra/ground-edge-cloud.yml
+# yaml-language-server: $schema=../schema/infra.schema.json
+apiVersion: sagely/v1alpha1
+kind: Infra
+metadata:
+  name: ground-edge-cloud
+  description: Drones on the GPU machine, each with a LAN address; GCS and edge on the ground PC; services on cPouta.
+
+world: drones_world
+
+drones:
+  survey:
+    size: 4
+    model: x500_sagely_cam
+    spawn: {origin: [268.08, -128.22, 3.86], yaw: -0.7, step: [2.0, 2.0]}   # today's layout (generate_configs.py)
+    companion: with_airframe       # the drone's containers next to its PX4 (D20)
+
+clusters:
+  edge:  {workers: 0}              # the k3s server on the ground PC (section 5)
+  cloud: {workers: 2}
+
+registry: ground
+
+links:                             # hops, section 4
+  radio:    {delay: 20ms, jitter: 5ms, loss: 1%, rate: 20mbit}   # drone <-> base station, rate shared
+  backhaul: {}                                                    # base station <-> cloud: the real WAN
