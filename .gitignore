@@ -48,3 +48,11 @@ drone/src/drone/scripts/etcdctl
 
 swarm_simulation/generation_drones/outputs/*
 /build/
+
+# cluster credentials: kubeconfigs hold the admin key
+infrastructure/**/k3s.yaml
+*.kubeconfig
+# platform.yml's tools and each cluster's OPA webhook keys
+infrastructure/.platform/
+
+doc/2026*
