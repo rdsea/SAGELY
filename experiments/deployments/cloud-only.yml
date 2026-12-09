@@ -1,0 +1,12 @@
+# experiments/deployments/cloud-only.yml (setting 1)
+# yaml-language-server: $schema=../schema/deployment.schema.json
+apiVersion: sagely/v1alpha1
+kind: ServiceDeployment
+metadata: {name: cloud-only}
+drones:
+  survey: {services: [client], send_to: cloud}
+clusters:
+  cloud: {apps: {object_classification: {replicas: 1}, collector: {replicas: 1}}}
+params:
+  client: {upload_hz: 1}
+policy: {initial: policies/base.rego}
