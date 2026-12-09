@@ -27,3 +27,8 @@ virtual = true
 
 [tool.hatch.metadata]
 allow-direct-references = true
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.5",
+]
